@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Installs Git + Node.js (if missing), installs the Claude Code CLI, clones
-  the dawellsimprint/claude-workspace repo, sets the TEAM_TOKEN env var, and
+  the team claude-workspace repo, sets the TEAM_TOKEN env var, and
   drops a `cc team` launcher into the user's PowerShell profile.
 
   Designed to be invoked from a fresh PowerShell window with:
@@ -25,6 +25,12 @@
 .PARAMETER CloneDir
   Override the clone target. Defaults to "$env:USERPROFILE\Documents\claude-workspace".
 
+.PARAMETER RepoOwner
+  GitHub owner of the team repo. Defaults to the current owner. An existing
+  clone whose remote names the team repo under a different owner is pointed
+  at this one (git remote set-url) before it is pulled. Changes once, on the
+  day the repo moves into Imprint-Digital-Org.
+
 .NOTES
   Imprint Digital, claude-workspace v1.26.0+
 #>
@@ -33,11 +39,31 @@
 param(
     [switch]$DryRun,
     [string]$Token,
-    [string]$CloneDir = (Join-Path $env:USERPROFILE 'Documents\claude-workspace')
+    [string]$CloneDir = (Join-Path $env:USERPROFILE 'Documents\claude-workspace'),
+    # The one place the team repo's owner is set. Today: dawellsimprint. On the
+    # day the repo moves (team repo docs/decisions/plan-team-repo-move-to-org.md, step 8)
+    # this default becomes Imprint-Digital-Org.
+    [string]$RepoOwner = 'dawellsimprint'
 )
 
 $ErrorActionPreference = 'Stop'
-$RepoUrl = 'https://github.com/dawellsimprint/claude-workspace.git'
+$RepoName = 'claude-workspace'
+$RepoUrl  = "https://github.com/$RepoOwner/$RepoName.git"
+# Every owner the team repo has lived under. A clone whose remote names any of
+# them is the team workspace, so it keeps updating across the move whether or
+# not its remote has been switched yet.
+$KnownOwners = @('dawellsimprint', 'Imprint-Digital-Org')
+if ($KnownOwners -notcontains $RepoOwner) { $KnownOwners += $RepoOwner }
+$OwnerPattern = ($KnownOwners | ForEach-Object { [regex]::Escape($_) }) -join '|'
+$TeamRemotePattern  = "($OwnerPattern)/$RepoName"
+# The remote is exactly the team repo (https or ssh, optional .git), with the
+# owner captured, so set-url never touches a different repo such as
+# claude-workspace-bootstrap.
+$ExactRemotePattern = "^(?<pre>.*[/:])(?<owner>$OwnerPattern)/$RepoName(?<suf>(\.git)?/?)$"
+# The owner before the move. A remote is only rewritten from this owner to a
+# different $RepoOwner, never the other way, so while $RepoOwner is still
+# dawellsimprint no remote is ever touched.
+$LegacyOwner = 'dawellsimprint'
 
 function Write-Step  ($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 function Write-Ok    ($msg) { Write-Host "    ok  $msg" -ForegroundColor Green }
@@ -164,8 +190,17 @@ if (Test-Path $CloneDir) {
     $isGit = Test-Path (Join-Path $CloneDir '.git')
     if ($isGit) {
         $remoteUrl = & git -C $CloneDir config --get remote.origin.url 2>$null
-        if ($remoteUrl -match 'dawellsimprint/claude-workspace') {
+        if ($remoteUrl -match $TeamRemotePattern) {
             Write-Ok "Existing clone detected - pulling latest"
+            # The repo moved owners: point the clone at the current owner first,
+            # keeping https/ssh and the .git suffix as they were.
+            if (($RepoOwner -ne $LegacyOwner) -and ($remoteUrl -match $ExactRemotePattern) -and ($Matches['owner'] -eq $LegacyOwner)) {
+                $newRemote = $Matches['pre'] + "$RepoOwner/$RepoName" + $Matches['suf']
+                Invoke-OrDryRun "git -C $CloneDir remote set-url origin $newRemote" {
+                    & git -C $CloneDir remote set-url origin $newRemote 2>&1 | Out-Null
+                }
+                Write-Ok "Team repo moved to $RepoOwner - remote updated: $remoteUrl to $newRemote"
+            }
             Invoke-OrDryRun "git -C $CloneDir pull --ff-only" {
                 & git -C $CloneDir pull --ff-only 2>&1 | Out-Null
             }

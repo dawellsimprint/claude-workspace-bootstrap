@@ -2,7 +2,7 @@
 # Imprint Digital - Claude Code team workspace bootstrap (macOS / Linux)
 #
 # Installs Git + Node.js (if missing), installs the Claude Code CLI, clones the
-# dawellsimprint/claude-workspace repo, sets the TEAM_TOKEN env var, and drops
+# team claude-workspace repo, sets the TEAM_TOKEN env var, and drops
 # a `cc team` launcher into the user's shell rc.
 #
 # Designed to be invoked from a fresh terminal with:
@@ -17,24 +17,55 @@
 #   --dry-run         Print every step but skip installs, clones, env writes.
 #   --token <VALUE>   Pre-supply the team token (skips the interactive prompt).
 #   --clone-dir <DIR> Override the clone target. Default: ~/Documents/claude-workspace
+#   --repo-owner <O>  GitHub owner of the team repo. Default: the current owner. An
+#                     existing clone whose remote names the team repo under a
+#                     different owner is pointed at this one (git remote set-url)
+#                     before it is pulled.
 #
 # Imprint Digital, claude-workspace v1.26.0+
 
 set -euo pipefail
 
-REPO_URL='https://github.com/dawellsimprint/claude-workspace.git'
+# The one place the team repo's owner is set. Today: dawellsimprint. On the day
+# the repo moves (team repo docs/decisions/plan-team-repo-move-to-org.md, step 8) this
+# default becomes Imprint-Digital-Org.
+REPO_OWNER='dawellsimprint'
+REPO_NAME='claude-workspace'
 CLONE_DIR="${HOME}/Documents/claude-workspace"
 DRY_RUN=0
 TOKEN=''
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --dry-run)   DRY_RUN=1; shift ;;
-        --token)     TOKEN="$2"; shift 2 ;;
-        --clone-dir) CLONE_DIR="$2"; shift 2 ;;
+        --dry-run)    DRY_RUN=1; shift ;;
+        --token)      TOKEN="$2"; shift 2 ;;
+        --clone-dir)  CLONE_DIR="$2"; shift 2 ;;
+        --repo-owner) REPO_OWNER="$2"; shift 2 ;;
         *) echo "Unknown flag: $1" >&2; exit 1 ;;
     esac
 done
+
+REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
+# Every owner the team repo has lived under. A clone whose remote names any of
+# them is the team workspace, so it keeps updating across the move whether or
+# not its remote has been switched yet.
+KNOWN_OWNERS=(dawellsimprint Imprint-Digital-Org)
+is_team_remote() {
+    local o
+    for o in "${KNOWN_OWNERS[@]}" "$REPO_OWNER"; do
+        [[ "$1" == *"$o/$REPO_NAME"* ]] && return 0
+    done
+    return 1
+}
+# The remote is exactly the team repo (https or ssh, optional .git), owner in
+# group 2, so set-url never touches a different repo such as
+# claude-workspace-bootstrap. Kept in a variable for bash 3.2 (macOS).
+EXACT_REMOTE_RE="^(.*[/:])(dawellsimprint|Imprint-Digital-Org|${REPO_OWNER})/${REPO_NAME}((\.git)?/?)$"
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+# The owner before the move. A remote is only rewritten from this owner to a
+# different REPO_OWNER, never the other way, so while REPO_OWNER is still
+# dawellsimprint no remote is ever touched.
+LEGACY_OWNER='dawellsimprint'
 
 # ---------------- pretty printers ----------------
 c_cyan='\033[0;36m'; c_green='\033[0;32m'; c_yel='\033[0;33m'
@@ -139,8 +170,15 @@ step "Setting up the team workspace clone at $CLONE_DIR"
 if [[ -d "$CLONE_DIR" ]]; then
     if [[ -d "$CLONE_DIR/.git" ]]; then
         remote=$(git -C "$CLONE_DIR" config --get remote.origin.url 2>/dev/null || echo '')
-        if [[ "$remote" == *dawellsimprint/claude-workspace* ]]; then
+        if is_team_remote "$remote"; then
             ok "Existing clone detected - pulling latest"
+            # The repo moved owners: point the clone at the current owner first,
+            # keeping https/ssh and the .git suffix as they were.
+            if [[ "$(lower "$REPO_OWNER")" != "$LEGACY_OWNER" && "$remote" =~ $EXACT_REMOTE_RE ]] && [[ "$(lower "${BASH_REMATCH[2]}")" == "$LEGACY_OWNER" ]]; then
+                new_remote="${BASH_REMATCH[1]}${REPO_OWNER}/${REPO_NAME}${BASH_REMATCH[3]}"
+                run "git -C $CLONE_DIR remote set-url origin $new_remote" git -C "$CLONE_DIR" remote set-url origin "$new_remote"
+                ok "Team repo moved to $REPO_OWNER - remote updated: $remote to $new_remote"
+            fi
             run "git -C $CLONE_DIR pull --ff-only" git -C "$CLONE_DIR" pull --ff-only >/dev/null 2>&1 || warn "pull failed - leaving as is"
         else
             warn "$CLONE_DIR is a git repo but not the team workspace (remote: $remote)"

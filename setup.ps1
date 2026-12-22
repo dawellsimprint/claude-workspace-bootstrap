@@ -28,8 +28,7 @@
 .PARAMETER RepoOwner
   GitHub owner of the team repo. Defaults to the current owner. An existing
   clone whose remote names the team repo under a different owner is pointed
-  at this one (git remote set-url) before it is pulled. Changes once, on the
-  day the repo moves into Imprint-Digital-Org.
+  at this one (git remote set-url) before it is pulled.
 
 .NOTES
   Imprint Digital, claude-workspace v1.26.0+
@@ -40,10 +39,9 @@ param(
     [switch]$DryRun,
     [string]$Token,
     [string]$CloneDir = (Join-Path $env:USERPROFILE 'Documents\claude-workspace'),
-    # The one place the team repo's owner is set. Today: dawellsimprint. On the
-    # day the repo moves (team repo docs/decisions/plan-team-repo-move-to-org.md, step 8)
-    # this default becomes Imprint-Digital-Org.
-    [string]$RepoOwner = 'dawellsimprint'
+    # The one place the team repo's owner is set. It moved from dawellsimprint
+    # (team repo docs/decisions/plan-team-repo-move-to-org.md, step 8).
+    [string]$RepoOwner = 'Imprint-Digital-Org'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,8 +59,7 @@ $TeamRemotePattern  = "($OwnerPattern)/$RepoName"
 # claude-workspace-bootstrap.
 $ExactRemotePattern = "^(?<pre>.*[/:])(?<owner>$OwnerPattern)/$RepoName(?<suf>(\.git)?/?)$"
 # The owner before the move. A remote is only rewritten from this owner to a
-# different $RepoOwner, never the other way, so while $RepoOwner is still
-# dawellsimprint no remote is ever touched.
+# different $RepoOwner, never the other way.
 $LegacyOwner = 'dawellsimprint'
 
 function Write-Step  ($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }

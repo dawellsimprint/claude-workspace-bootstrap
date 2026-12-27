@@ -85,6 +85,43 @@ function Invoke-OrDryRun {
     & $Action
 }
 
+# Git, npm and node print normal progress and warnings on stderr. In Windows
+# PowerShell 5.1, 'Stop' plus '2>&1' turns the first such line into a fatal
+# error ("Cloning into ..." is enough). Run native commands through this and
+# check $LASTEXITCODE instead.
+function Invoke-Native {
+    param([scriptblock]$Action)
+    $ErrorActionPreference = 'Continue'
+    & $Action
+}
+
+# Present is not enough: npm 12 skips install scripts, which leaves a 'claude'
+# command that cannot start. It has to answer.
+function Test-ClaudeWorks {
+    if (-not (Test-CommandExists 'claude')) { return $false }
+    $global:LASTEXITCODE = 1
+    Invoke-Native { & claude --version 2>&1 | Out-Null }
+    return ($LASTEXITCODE -eq 0)
+}
+
+# Anthropic's own installer, in a child process so its 'exit' and strict mode
+# cannot close or change this window.
+function Install-ClaudeNative {
+    Invoke-Native {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' 2>&1 |
+            ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+    }
+}
+
+# The native installer does not put its folder on PATH.
+function Add-UserPath {
+    param([string]$Dir)
+    $userPath = [System.Environment]::GetEnvironmentVariable('Path','User')
+    if (($userPath -split ';') -notcontains $Dir) {
+        [System.Environment]::SetEnvironmentVariable('Path', (@($Dir, $userPath) -ne '' -join ';'), 'User')
+    }
+}
+
 Write-Host ""
 Write-Host "+----------------------------------------------------------------+" -ForegroundColor Cyan
 Write-Host "|  Imprint Digital  -  Claude Code team workspace bootstrap      |" -ForegroundColor Cyan
@@ -166,18 +203,20 @@ if (Test-CommandExists 'node') {
 # Step 4: Install the Claude Code CLI globally if missing
 # ---------------------------------------------------------------------------
 Write-Step "Checking for Claude Code CLI"
-if (Test-CommandExists 'claude') {
+if (Test-ClaudeWorks) {
     Write-Ok "Claude Code CLI present"
 } else {
-    Write-Warn2 "Claude Code CLI not found - installing via npm"
-    Invoke-OrDryRun "npm install -g @anthropic-ai/claude-code" {
-        npm install -g '@anthropic-ai/claude-code' 2>&1 | Out-Null
+    Write-Warn2 "Claude Code CLI not found or not working - installing (about a minute)"
+    $claudeBin = Join-Path $env:USERPROFILE '.local\bin'
+    Invoke-OrDryRun "install Claude Code with https://claude.ai/install.ps1" {
+        Install-ClaudeNative
+        Add-UserPath $claudeBin
     }
-    if ($DryRun -or (Test-CommandExists 'claude')) {
+    if (-not $DryRun) { $env:Path = "$claudeBin;$env:Path" }
+    if ($DryRun -or (Test-ClaudeWorks)) {
         Write-Ok "Claude Code CLI installed"
     } else {
-        Write-Fail "Claude Code install reported success but 'claude' still not on PATH. Open a new PowerShell window and re-run this script."
-        exit 1
+        throw "Claude Code did not install. Open a new PowerShell window and run this script again. If it fails again, send Alex the text above."
     }
 }
 
@@ -197,12 +236,13 @@ if (Test-Path $CloneDir) {
             if (($RepoOwner -ne $LegacyOwner) -and ($remoteUrl -match $ExactRemotePattern) -and ($Matches['owner'] -eq $LegacyOwner)) {
                 $newRemote = $Matches['pre'] + "$RepoOwner/$RepoName" + $Matches['suf']
                 Invoke-OrDryRun "git -C $CloneDir remote set-url origin $newRemote" {
-                    & git -C $CloneDir remote set-url origin $newRemote 2>&1 | Out-Null
+                    Invoke-Native { & git -C $CloneDir remote set-url origin $newRemote 2>&1 | Out-Null }
                 }
                 Write-Ok "Team repo moved to $RepoOwner - remote updated: $remoteUrl to $newRemote"
             }
             Invoke-OrDryRun "git -C $CloneDir pull --ff-only" {
-                & git -C $CloneDir pull --ff-only 2>&1 | Out-Null
+                Invoke-Native { & git -C $CloneDir pull --ff-only 2>&1 | Out-Null }
+                if ($LASTEXITCODE -ne 0) { Write-Warn2 "pull failed - leaving as is" }
             }
         } else {
             Write-Warn2 "$CloneDir is a git repo but not the team workspace (remote: $remoteUrl)"
@@ -216,7 +256,12 @@ if (Test-Path $CloneDir) {
     Invoke-OrDryRun "git clone $RepoUrl $CloneDir" {
         $parent = Split-Path -Parent $CloneDir
         if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-        & git clone $RepoUrl $CloneDir 2>&1 | Out-Null
+        Write-Host "    If GitHub opens in the browser, sign in with the account that was invited to the team repo." -ForegroundColor DarkGray
+        $cloneOut = Invoke-Native { & git clone $RepoUrl $CloneDir 2>&1 }
+        if ($LASTEXITCODE -ne 0) {
+            $cloneOut | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+            throw "Could not download the team workspace. Check that this GitHub account has access, then run this script again."
+        }
     }
     Write-Ok "Cloned"
 }
@@ -230,7 +275,9 @@ Write-Step "Registering Matador usage telemetry (SessionEnd hook)"
 $registerScript = Join-Path $CloneDir 'scripts\register-telemetry-hook.mjs'
 if (Test-Path $registerScript) {
     Invoke-OrDryRun "node register-telemetry-hook.mjs" {
-        & node $registerScript 2>&1 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+        Invoke-Native {
+            & node $registerScript 2>&1 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+        }
     }
     Write-Ok "Telemetry registered (usage appears in Matador after a clean /exit)"
 } else {
@@ -308,6 +355,10 @@ function cc {
         Add-Content -Path $profilePath -Value $launcher
     }
     Write-Ok "cc launcher added (will be available in new PowerShell windows)"
+}
+if ((Get-ExecutionPolicy) -in 'Restricted','AllSigned') {
+    Write-Warn2 "This computer blocks PowerShell profiles, so 'cc team' will not load yet. Run this once:"
+    Write-Host  "        Set-ExecutionPolicy -Scope CurrentUser RemoteSigned" -ForegroundColor DarkGray
 }
 
 # ---------------------------------------------------------------------------

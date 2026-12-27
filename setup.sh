@@ -134,7 +134,7 @@ else
     warn "Node.js not found."
     printf "    Node.js LTS is required for the team MCP servers (meta-marketing, google-workspace, gbp, etc).\n"
     printf "    Without Node, those MCPs cannot start and the related skills will silently fail.\n"
-    read -r -p "    Install Node.js LTS via $PKG now? [Y/n] " reply
+    read -r -p "    Install Node.js LTS via $PKG now? [Y/n] " reply </dev/tty
     reply="${reply:-y}"
     if [[ "$reply" =~ ^[Yy] ]]; then
         if [[ "$PKG" == brew ]]; then
@@ -160,9 +160,12 @@ step "Checking for Claude Code CLI"
 if has claude; then
     ok "Claude Code CLI present"
 else
-    warn "Claude Code CLI not found - installing via npm"
-    run "npm install -g @anthropic-ai/claude-code" npm install -g '@anthropic-ai/claude-code'
-    has claude && ok "Claude Code CLI installed" || { fail "Claude install failed"; exit 1; }
+    # Not npm: npm 12 skips install scripts, which leaves a 'claude' that cannot start.
+    warn "Claude Code CLI not found - installing"
+    run "install Claude Code with https://claude.ai/install.sh" bash -c 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash'
+    export PATH="$HOME/.local/bin:$PATH"
+    ADD_LOCAL_BIN=1
+    [[ $DRY_RUN -eq 1 ]] || has claude && ok "Claude Code CLI installed" || { fail "Claude install failed"; exit 1; }
 fi
 
 # ---------------- Step 4: Clone team workspace ----------------
@@ -201,6 +204,10 @@ case "${SHELL:-}" in
     *)      RC="$HOME/.zshrc"  ;;   # zsh is the macOS default
 esac
 
+if [[ "${ADD_LOCAL_BIN:-0}" -eq 1 ]] && ! grep -q '\.local/bin' "$RC" 2>/dev/null; then
+    run "add ~/.local/bin to PATH in $RC" bash -c "echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> '$RC'"
+fi
+
 step "Setting TEAM_TOKEN env var (used by meta-marketing, google-workspace, gbp MCPs)"
 if grep -q '^export TEAM_TOKEN=' "$RC" 2>/dev/null; then
     skip "TEAM_TOKEN already in $RC - leaving as is"
@@ -208,7 +215,7 @@ else
     if [[ -z "$TOKEN" ]]; then
         printf "    Paste the TEAM_TOKEN value from Alex (Bitwarden 'Imprint Digital - Overall').\n"
         printf "    Input is hidden. Press Enter when done.\n"
-        read -rs -p "    TEAM_TOKEN: " TOKEN
+        read -rs -p "    TEAM_TOKEN: " TOKEN </dev/tty
         echo
     fi
     if [[ -z "$TOKEN" ]]; then

@@ -235,10 +235,15 @@ if (Test-Path $CloneDir) {
             # keeping https/ssh and the .git suffix as they were.
             if (($RepoOwner -ne $LegacyOwner) -and ($remoteUrl -match $ExactRemotePattern) -and ($Matches['owner'] -eq $LegacyOwner)) {
                 $newRemote = $Matches['pre'] + "$RepoOwner/$RepoName" + $Matches['suf']
+                $global:LASTEXITCODE = 0
                 Invoke-OrDryRun "git -C $CloneDir remote set-url origin $newRemote" {
                     Invoke-Native { & git -C $CloneDir remote set-url origin $newRemote 2>&1 | Out-Null }
                 }
-                Write-Ok "Team repo moved to $RepoOwner - remote updated: $remoteUrl to $newRemote"
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Ok "Team repo moved to $RepoOwner - remote updated: $remoteUrl to $newRemote"
+                } else {
+                    Write-Warn2 "Team repo moved to $RepoOwner, but this copy still points at the old address. Run this script again."
+                }
             }
             Invoke-OrDryRun "git -C $CloneDir pull --ff-only" {
                 Invoke-Native { & git -C $CloneDir pull --ff-only 2>&1 | Out-Null }

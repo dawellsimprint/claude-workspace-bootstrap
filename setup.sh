@@ -179,8 +179,11 @@ if [[ -d "$CLONE_DIR" ]]; then
             # keeping https/ssh and the .git suffix as they were.
             if [[ "$(lower "$REPO_OWNER")" != "$LEGACY_OWNER" && "$remote" =~ $EXACT_REMOTE_RE ]] && [[ "$(lower "${BASH_REMATCH[2]}")" == "$LEGACY_OWNER" ]]; then
                 new_remote="${BASH_REMATCH[1]}${REPO_OWNER}/${REPO_NAME}${BASH_REMATCH[3]}"
-                run "git -C $CLONE_DIR remote set-url origin $new_remote" git -C "$CLONE_DIR" remote set-url origin "$new_remote"
-                ok "Team repo moved to $REPO_OWNER - remote updated: $remote to $new_remote"
+                if run "git -C $CLONE_DIR remote set-url origin $new_remote" git -C "$CLONE_DIR" remote set-url origin "$new_remote"; then
+                    ok "Team repo moved to $REPO_OWNER - remote updated: $remote to $new_remote"
+                else
+                    warn "Team repo moved to $REPO_OWNER, but this copy still points at the old address. Run this script again."
+                fi
             fi
             run "git -C $CLONE_DIR pull --ff-only" git -C "$CLONE_DIR" pull --ff-only >/dev/null 2>&1 || warn "pull failed - leaving as is"
         else

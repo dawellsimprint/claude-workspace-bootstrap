@@ -2,7 +2,7 @@
 
 One-paste installer for the Imprint Digital Claude Code team workspace.
 
-This is the **public installer** for the (private) team workspace at [dawellsimprint/claude-workspace](https://github.com/dawellsimprint/claude-workspace). The team workspace itself stays private. Only this tiny installer needs to be world-readable so teammates can `iwr | iex` it on a fresh machine.
+This is the **public installer** for the (private) team workspace at [Imprint-Digital-Org/claude-workspace](https://github.com/Imprint-Digital-Org/claude-workspace). The team workspace itself stays private. Only this tiny installer needs to be world-readable so teammates can `iwr | iex` it on a fresh machine.
 
 ## For team members
 
@@ -32,7 +32,7 @@ Then close your terminal, open a new one, type `cc team`, and you're in.
 
 ## For maintainers
 
-The canonical scripts live in the private team repo at [dawellsimprint/claude-workspace/scripts/](https://github.com/dawellsimprint/claude-workspace/tree/main/scripts). This public mirror should be updated whenever those change.
+The canonical scripts live in the private team repo at [Imprint-Digital-Org/claude-workspace/scripts/](https://github.com/Imprint-Digital-Org/claude-workspace/tree/main/scripts). This public mirror should be updated whenever those change.
 
 Manual sync until the auto-sync workflow lands:
 

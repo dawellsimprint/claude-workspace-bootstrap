@@ -26,10 +26,9 @@
 
 set -euo pipefail
 
-# The one place the team repo's owner is set. Today: dawellsimprint. On the day
-# the repo moves (team repo docs/decisions/plan-team-repo-move-to-org.md, step 8) this
-# default becomes Imprint-Digital-Org.
-REPO_OWNER='dawellsimprint'
+# The one place the team repo's owner is set. It moved from dawellsimprint
+# (team repo docs/decisions/plan-team-repo-move-to-org.md, step 8).
+REPO_OWNER='Imprint-Digital-Org'
 REPO_NAME='claude-workspace'
 CLONE_DIR="${HOME}/Documents/claude-workspace"
 DRY_RUN=0
@@ -63,8 +62,7 @@ is_team_remote() {
 EXACT_REMOTE_RE="^(.*[/:])(dawellsimprint|Imprint-Digital-Org|${REPO_OWNER})/${REPO_NAME}((\.git)?/?)$"
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # The owner before the move. A remote is only rewritten from this owner to a
-# different REPO_OWNER, never the other way, so while REPO_OWNER is still
-# dawellsimprint no remote is ever touched.
+# different REPO_OWNER, never the other way.
 LEGACY_OWNER='dawellsimprint'
 
 # ---------------- pretty printers ----------------
